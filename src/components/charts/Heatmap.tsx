@@ -3,7 +3,7 @@
 interface HeatmapProps {
   rows: string[]
   cols: string[]
-  data: number[][]
+  data: (number | null)[][]  // null = nessun dato (cella vuota, non 0%)
   height?: number
 }
 
@@ -14,7 +14,8 @@ export default function Heatmap({ rows, cols, data, height = 210 }: HeatmapProps
   const cw = (W - pad.l - pad.r) / cols.length
   const ch = H / rows.length
 
-  function colorFor(v: number) {
+  function colorFor(v: number | null) {
+    if (v === null) return 'oklch(0.5 0 0 / 0.08)'
     const t = Math.max(-1, Math.min(1, v / 10))
     if (t >= 0) {
       const a = 0.15 + t * 0.85
@@ -66,10 +67,10 @@ export default function Heatmap({ rows, cols, data, height = 210 }: HeatmapProps
               textAnchor="middle"
               fontSize="10.5"
               fontFamily="inherit"
-              fill={Math.abs(v) > 6 ? '#0b0f12' : 'var(--text-primary)'}
-              opacity={Math.abs(v) > 6 ? 0.9 : 0.7}
+              fill={Math.abs(v ?? 0) > 6 ? '#0b0f12' : 'var(--text-primary)'}
+              opacity={Math.abs(v ?? 0) > 6 ? 0.9 : 0.7}
             >
-              {v > 0 ? `+${v}` : v}
+              {v === null ? '' : v > 0 ? `+${v}` : v}
             </text>
           </g>
         ))

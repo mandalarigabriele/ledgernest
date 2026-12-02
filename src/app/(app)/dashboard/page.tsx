@@ -159,74 +159,88 @@ export default function DashboardPage() {
     })),
   [sortedPositions])
 
-  /* ─── Heatmap — intra-month % per asset class ─── */
-  // Current month  → live unrealized P&L % from positions + quotes (no snapshot needed)
-  // Past months    → (last_snapshot / first_snapshot - 1) per class; 0 if no data yet
+  /* ─── Heatmap — rendimento mensile per asset class ───
+   * Modified Dietz: il rendimento esclude versamenti e acquisti. Il flusso netto del periodo
+   * è la variazione del costo investito (invested) per tipo, assunta a metà periodo.
+   * Periodo di ogni mese: ultimo snapshot del mese precedente → ultimo snapshot del mese.
+   * Mese corrente: stesso calcolo con il valore live come fine periodo.
+   * Nessun dato sufficiente → null (cella vuota, non 0%). */
   const { heatmapData, heatmapMonths } = useMemo(() => {
-    const IT_M = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic']
-    const now  = new Date()
-    const currentYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    const IT_M   = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic']
+    const now    = new Date()
+    const curY   = now.getFullYear()
+    const curM   = now.getMonth()
+    const sorted = [...snapshots].sort((a, b) => a.ts - b.ts)
 
-    const keys: string[] = []
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-      keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
+    type Key    = 'stock' | 'etf' | 'crypto'
+    type Totals = { value: number; invested: number }
+    const SNAP_FIELDS = {
+      stock:  { value: 'stocks', invested: 'stocksInvested' },
+      etf:    { value: 'etf',    invested: 'etfInvested' },
+      crypto: { value: 'crypto', invested: 'cryptoInvested' },
+    } as const
+
+    function snapTotals(s: typeof snapshots[0], t: Key): Totals {
+      const f = SNAP_FIELDS[t]
+      return { value: s[f.value] ?? 0, invested: s[f.invested] ?? 0 }
     }
 
-    // First and last snapshot per calendar month
-    type Snap = typeof snapshots[0]
-    const firstByMonth: Record<string, Snap> = {}
-    const lastByMonth:  Record<string, Snap> = {}
-    for (const snap of snapshots) {
-      const ym = new Date(snap.ts).toISOString().slice(0, 7)
-      if (!firstByMonth[ym] || snap.ts < firstByMonth[ym].ts) firstByMonth[ym] = snap
-      if (!lastByMonth[ym]  || snap.ts > lastByMonth[ym].ts)  lastByMonth[ym]  = snap
-    }
-
-    // Live unrealized P&L % for the current month (works even with 0 historical snapshots)
-    function liveReturn(type: string): number {
-      let cur = 0, cost = 0
+    // Valore e costo attuali per tipo (stesso criterio dei valori in snapshot)
+    function liveTotals(type: Key): Totals {
+      let value = 0, invested = 0
       for (const p of positions) {
         if (p.type !== type) continue
-        const q          = quotes[p.ticker]
+        const q             = quotes[p.ticker]
         const closePriceEur = q?.priceEur ?? (q?.price != null ? (p.currency === 'USD' ? q.price / eurUsd : q.price) : (p.currency === 'USD' ? p.avgPrice / eurUsd : p.avgPrice))
-        const ep = showPrePostMarket ? (q?.preMarketEur ?? q?.postMarketEur ?? closePriceEur) : closePriceEur
-        const avgPriceEur = p.currency === 'USD' ? p.avgPrice / eurUsd : p.avgPrice
-        cur  += ep * p.quantity
-        cost += avgPriceEur * p.quantity
+        const ep            = showPrePostMarket ? (q?.preMarketEur ?? q?.postMarketEur ?? closePriceEur) : closePriceEur
+        const avgPriceEur   = p.currency === 'USD' ? p.avgPrice / eurUsd : p.avgPrice
+        value    += ep * p.quantity
+        invested += avgPriceEur * p.quantity
       }
-      return cost > 0 ? +((cur / cost - 1) * 100).toFixed(1) : 0
+      return { value, invested }
     }
 
-    const stockR: number[]  = []
-    const etfR:   number[]  = []
-    const cryptoR: number[] = []
-    const months: string[]  = []
+    // Modified Dietz: (V1 - V0 - F) / (V0 + F/2), con F = variazione del costo investito
+    function dietz(a: Totals, b: Totals): number | null {
+      // invested === 0 con valore > 0 → snapshot senza dati per tipo: non calcolabile
+      if (a.value <= 0 || a.invested <= 0) return null
+      const flow  = b.invested - a.invested
+      const denom = a.value + flow / 2
+      if (denom <= 0) return null
+      return +(((b.value - a.value - flow) / denom) * 100).toFixed(1)
+    }
 
-    for (const ym of keys) {
-      const [, m] = ym.split('-').map(Number)
-      months.push(IT_M[m - 1])
+    const months: string[] = []
+    const out: Record<Key, (number | null)[]> = { stock: [], etf: [], crypto: [] }
 
-      if (ym === currentYM) {
-        stockR.push(liveReturn('stock'))
-        etfR.push(liveReturn('etf'))
-        cryptoR.push(liveReturn('crypto'))
-        continue
-      }
+    for (let k = 11; k >= 0; k--) {
+      const d      = new Date(curY, curM - k, 1)
+      const y      = d.getFullYear()
+      const m      = d.getMonth()
+      const isCurrent = y === curY && m === curM
+      months.push(IT_M[m])
 
-      const first = firstByMonth[ym]
-      const last  = lastByMonth[ym]
-      if (first && last && first.ts !== last.ts && (first.stocks ?? 0) > 0) {
-        stockR.push( +((last.stocks  / first.stocks  - 1) * 100).toFixed(1))
-        etfR.push(   first.etf    > 0 ? +((last.etf    / first.etf    - 1) * 100).toFixed(1) : 0)
-        cryptoR.push(first.crypto > 0 ? +((last.crypto / first.crypto - 1) * 100).toFixed(1) : 0)
-      } else {
-        stockR.push(0); etfR.push(0); cryptoR.push(0)
+      const mStart  = d.getTime()
+      const mEnd    = new Date(y, m + 1, 1).getTime()
+      const inMonth = sorted.filter(s => s.ts >= mStart && s.ts < mEnd)
+      const before  = sorted.filter(s => s.ts < mStart)
+      // inizio: ultimo snapshot prima del mese; se non c'è, il primo del mese (periodo parziale)
+      const startSnap = before.length > 0 ? before[before.length - 1] : inMonth[0]
+      const endSnap   = inMonth.length > 0 ? inMonth[inMonth.length - 1] : undefined
+
+      for (const t of ['stock', 'etf', 'crypto'] as Key[]) {
+        let r: number | null = null
+        if (startSnap) {
+          const a = snapTotals(startSnap, t)
+          if (isCurrent) r = dietz(a, liveTotals(t))
+          else if (endSnap && endSnap.ts !== startSnap.ts) r = dietz(a, snapTotals(endSnap, t))
+        }
+        out[t].push(r)
       }
     }
 
-    return { heatmapData: [stockR, etfR, cryptoR], heatmapMonths: months }
-  }, [snapshots, positions, quotes, eurUsd])
+    return { heatmapData: [out.stock, out.etf, out.crypto], heatmapMonths: months }
+  }, [snapshots, positions, quotes, eurUsd, showPrePostMarket])
 
   /* ─── Sparklines — real 10-day closes per ticker ─── */
   const [sparkData, setSparkData] = useState<Record<string, number[]>>({})
