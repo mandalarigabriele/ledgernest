@@ -170,8 +170,17 @@ export async function POST(req: NextRequest) {
     }
     const newTransactions: (Omit<Transaction, 'createdAt'> & { eb_id: string })[] = []
 
+    // Banks without a transaction id get a date+amount id: number identical movements of the
+    // same day so that two equal purchases are not collapsed into one.
+    const idCount = new Map<string, number>()
+
     for (const eb of ebTxs) {
       const mapped = mapTransaction(eb, financeAccountId)
+      if (!resolveTransactionId(eb)) {
+        const n = idCount.get(mapped.eb_id) ?? 0
+        idCount.set(mapped.eb_id, n + 1)
+        if (n > 0) { mapped.eb_id = `${mapped.eb_id}-${n}`; mapped.ebId = mapped.eb_id }
+      }
 
       const existing = db.prepare(
         `SELECT id, user_deleted FROM banking_transactions WHERE id = ? AND account_uid = ? AND user_email = ?`

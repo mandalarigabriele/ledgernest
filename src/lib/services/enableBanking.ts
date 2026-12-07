@@ -136,7 +136,11 @@ export function getClosingBalance(balances: EBBalance[]): number {
   if (!amt) return 0
   const value = parseFloat(amt.amount)
   const indicator = closing.credit_debit_indicator ?? closing.creditDebitIndicator
-  return indicator === 'DBIT' ? -value : value
+  // Some banks (e.g. Trade Republic) send an already-signed amount AND the indicator:
+  // the indicator decides the direction, the amount is only the magnitude.
+  if (indicator === 'DBIT') return -Math.abs(value)
+  if (indicator === 'CRDT') return Math.abs(value)
+  return value
 }
 
 // ---- Transactions ----------------------------------------------
@@ -195,7 +199,11 @@ export function resolveTransactionAmount(tx: EBTransaction): number {
   const value = typeof amt.amount === 'number' ? amt.amount : parseFloat(String(amt.amount))
   if (isNaN(value)) return 0
   const indicator = tx.credit_debit_indicator ?? tx.creditDebitIndicator
-  return indicator === 'DBIT' ? -value : value
+  // Some banks (e.g. Trade Republic) send an already-signed amount AND the indicator:
+  // the indicator decides the direction, the amount is only the magnitude.
+  if (indicator === 'DBIT') return -Math.abs(value)
+  if (indicator === 'CRDT') return Math.abs(value)
+  return value
 }
 
 export function resolveTransactionDate(tx: EBTransaction): string {
