@@ -31,6 +31,8 @@ export interface ParsedTrade {
   commission: number
   currency: 'EUR'
   isFreeReceipt: boolean
+  /** 'sell' for a disposal; missing means a purchase. */
+  side?: 'buy' | 'sell'
   include: boolean
   originalDescription: string
   tickerConfirmed?: boolean
@@ -481,8 +483,9 @@ function parseTR(text: string, existingNotes: string[]): ParsedRow[] {
         suggestedCategory: cat,
         include: !isDuplicate, isDuplicate,
       })
-    } else if (type === 'BUY' || type === 'SAVINGS_PLAN_EXECUTE') {
-      const quantity = parseFloat(sharesStr) || 0
+    } else if (type === 'BUY' || type === 'SELL' || type === 'SAVINGS_PLAN_EXECUTE') {
+      // Sells come with a negative share count and a positive amount: only magnitudes are kept
+      const quantity = Math.abs(parseFloat(sharesStr) || 0)
       const price = parseFloat(priceStr) || 0
       const amount = Math.abs(parseFloat(amountStr) || 0)
       const commission = Math.abs(parseFloat(feeStr) || 0)
@@ -500,6 +503,7 @@ function parseTR(text: string, existingNotes: string[]): ParsedRow[] {
         name, isin, ticker, assetType,
         quantity, price, amount, commission,
         currency: 'EUR', isFreeReceipt: false,
+        side: type === 'SELL' ? 'sell' : 'buy',
         include: !isDuplicate, originalDescription,
       })
     } else if (type === 'FREE_RECEIPT' && assetClass === 'CRYPTO') {
@@ -521,7 +525,7 @@ function parseTR(text: string, existingNotes: string[]): ParsedRow[] {
         include: !isDuplicate, isDuplicate,
       })
     }
-    // Silently skip: DIVIDEND (handled by portfolio), SELL, unknown types
+    // Silently skip: DIVIDEND (handled by portfolio), unknown types
   }
 
   return result

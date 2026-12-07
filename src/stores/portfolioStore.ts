@@ -177,6 +177,15 @@ export const usePortfolioStore = create<PortfolioStore>()(
             ),
           }))
         }
+        if (pos && trade.type === 'sell') {
+          // A sale lowers the quantity; the average purchase price of what is left does not change
+          const newQty = Math.max(0, pos.quantity - trade.quantity)
+          set((s) => ({
+            positions: s.positions.map((p) =>
+              p.id === trade.positionId ? { ...p, quantity: newQty, updatedAt: new Date().toISOString() } : p
+            ),
+          }))
+        }
         // Create corresponding finance movement
         createTradeMovement(newTrade, get().positions)
       },
@@ -190,11 +199,13 @@ export const usePortfolioStore = create<PortfolioStore>()(
         const buyTrades = get().trades.filter((t) => t.positionId === oldTrade.positionId && t.type === 'buy')
         if (buyTrades.length > 0) {
           const totalCost = buyTrades.reduce((s, t) => s + t.price * t.quantity + (t.commission ?? 0), 0)
-          const totalQty  = buyTrades.reduce((s, t) => s + t.quantity, 0)
+          const boughtQty = buyTrades.reduce((s, t) => s + t.quantity, 0)
+          const soldQty   = get().trades.filter((t) => t.positionId === oldTrade.positionId && t.type === 'sell').reduce((s, t) => s + t.quantity, 0)
+          const totalQty  = Math.max(0, boughtQty - soldQty)
           set((s) => ({
             positions: s.positions.map((p) =>
               p.id === oldTrade.positionId
-                ? { ...p, quantity: totalQty, avgPrice: totalCost / totalQty, updatedAt: new Date().toISOString() }
+                ? { ...p, quantity: totalQty, avgPrice: totalCost / boughtQty, updatedAt: new Date().toISOString() }
                 : p
             ),
           }))

@@ -517,6 +517,9 @@ export default function CSVImportWizard({ onClose }: Props) {
       const sample = trs[0]
       const earliestDate = trs.map((t) => t.date).sort()[0]
 
+      // A sale of something we never bought has no position to reduce: nothing to record
+      if (!existingPos && trs.every((t) => t.side === 'sell')) continue
+
       if (!existingPos) {
         addPosition({
           ticker,
@@ -536,13 +539,15 @@ export default function CSVImportWizard({ onClose }: Props) {
       if (!posId) continue
 
       // One addTrade per CSV row — creates finance movement automatically
-      const sorted = [...trs].filter((t) => !t.isFreeReceipt).sort((a, b) => a.date.localeCompare(b.date))
+      // Same day: purchases before sales, so a sale never runs ahead of the shares it sells
+      const sorted = [...trs].filter((t) => !t.isFreeReceipt).sort((a, b) =>
+        a.date.localeCompare(b.date) || Number(a.side === 'sell') - Number(b.side === 'sell'))
       for (const trade of sorted) {
         const pricePerUnit = trade.quantity > 0 ? trade.amount / trade.quantity : 0
         addTrade({
           positionId: posId,
           ticker,
-          type: 'buy',
+          type: trade.side === 'sell' ? 'sell' : 'buy',
           quantity: trade.quantity,
           price: pricePerUnit,
           commission: trade.commission,
@@ -1074,6 +1079,7 @@ export default function CSVImportWizard({ onClose }: Props) {
                               <td style={{ padding: '6px 10px', fontFamily: 'monospace', fontWeight: 700, fontSize: 12.5 }}>
                                 {trade.ticker || <span style={{ color: 'var(--danger, #f85149)' }}>—</span>}
                                 {existingPos && <span style={{ marginLeft: 5, fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'var(--accent-dim)', color: 'var(--accent)' }}>esistente</span>}
+                                {trade.side === 'sell' && <span style={{ marginLeft: 5, fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(248,81,73,0.1)', color: '#f85149' }}>vendita</span>}
                                 {trade.isFreeReceipt && <span style={{ marginLeft: 5, fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(63,185,80,0.1)', color: '#3fb950' }}>gratis</span>}
                               </td>
                               <td style={{ padding: '6px 10px' }}>
