@@ -274,6 +274,16 @@ export default function EditPositionModal() {
                 <div>
                   <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-secondary)', marginBottom: 8 }}>
                     {t('tradeHistoryTitle', { n: posTrades.length })}
+                    {(() => {
+                      const sold = posTrades.filter((tr) => tr.type === 'sell' && tr.realizedPnl !== undefined)
+                      if (sold.length === 0) return null
+                      const total = sold.reduce((s, tr) => s + (tr.realizedPnl ?? 0), 0)
+                      return (
+                        <span style={{ marginLeft: 10, fontWeight: 700, letterSpacing: 0, color: total >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                          {t('tradeRealizedTotal', { amount: `${total >= 0 ? '+' : ''}${total.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` })}
+                        </span>
+                      )
+                    })()}
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
                     {posTrades.map((tr) => (
@@ -296,6 +306,11 @@ export default function EditPositionModal() {
                         </span>
                         {(tr.commission ?? 0) > 0 && (
                           <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{t('tradeCommission', { amount: tr.commission })}</span>
+                        )}
+                        {tr.type === 'sell' && tr.realizedPnl !== undefined && (
+                          <span style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: tr.realizedPnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                            {t('tradeRealizedPnl', { amount: `${tr.realizedPnl >= 0 ? '+' : ''}${tr.realizedPnl.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` })}
+                          </span>
                         )}
                         <button
                           type="button"

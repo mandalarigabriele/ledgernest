@@ -483,6 +483,8 @@
     "tradeBuyBadge": "BUY",
     "tradeSellBadge": "SELL",
     "tradeCommission": "+{amount} fee",
+    "tradeRealizedPnl": "P&L {amount}",
+    "tradeRealizedTotal": "· realized {amount}",
     "noTradesMsg": "No trades linked to this position.",
     "linkTradesBtn": "Link transactions",
     "editBuyTitle": "Edit purchase · {ticker}",

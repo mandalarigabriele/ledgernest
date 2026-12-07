@@ -165,6 +165,8 @@ export interface Trade {
   date: string
   currency: Currency
   note?: string
+  /** Sales only: proceeds - commission - quantity x average cost at the time of the sale (trade currency). Missing when the cost was unknown. */
+  realizedPnl?: number
 }
 
 export interface Dividend {

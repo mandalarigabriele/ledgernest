@@ -1,7 +1,7 @@
 import { UNCATEGORIZED, CASH_CATEGORY, isCashWithdrawal } from './classify'
 // Pure CSV parsing logic — no React deps
 
-export type DetectedFormat = 'traderepublic' | 'creditagricole' | 'unknown'
+export type DetectedFormat = 'traderepublic' | 'creditagricole' | 'directa' | 'unknown'
 
 export interface ParsedTransaction {
   kind: 'transaction'
@@ -33,6 +33,8 @@ export interface ParsedTrade {
   isFreeReceipt: boolean
   /** 'sell' for a disposal; missing means a purchase. */
   side?: 'buy' | 'sell'
+  /** A portfolio snapshot (Directa): sets the position's quantity and average price, no trade or movement. */
+  snapshot?: boolean
   include: boolean
   originalDescription: string
   tickerConfirmed?: boolean
@@ -375,6 +377,7 @@ function parseRows(text: string, sep: string): { headers: string[]; rows: Record
 export function detectFormat(text: string): DetectedFormat {
   const sample = text.slice(0, 600).toLowerCase()
   if (sample.includes('transaction_id') && sample.includes('asset_class')) return 'traderepublic'
+  if (sample.includes('portafoglio :') && sample.includes('strumento;ticker;isin')) return 'directa'
   if (sample.includes('data op') || (sample.includes('causale') && sample.includes('divisa'))) return 'creditagricole'
   return 'unknown'
 }
@@ -531,6 +534,52 @@ function parseTR(text: string, existingNotes: string[]): ParsedRow[] {
   return result
 }
 
+// ── Directa portfolio parser ─────────────────────────────────
+// Directa exports a snapshot of the portfolio (`;` separated, comma decimals), not a movement list:
+// one row per instrument with quantity and average price. Re-importing replaces the quantity.
+
+function directaAssetType(name: string): ParsedTrade['assetType'] {
+  // No asset class in the file: ETFs, ETCs and ETNs are told apart by their name
+  return /\b(ETF|UCITS|ETC|ETN)\b/i.test(name) ? 'etf' : 'stock'
+}
+
+function parseDirecta(text: string): ParsedRow[] {
+  const lines = text.split(/\r?\n/)
+  const extraction = lines.find((l) => /^Data estrazione/i.test(l))?.match(/(\d{4})\/(\d{2})\/(\d{2})/)
+  const date = extraction ? `${extraction[1]}-${extraction[2]}-${extraction[3]}` : new Date().toISOString().slice(0, 10)
+  const headerIdx = lines.findIndex((l) => /^Strumento;Ticker;Isin/i.test(l))
+  if (headerIdx < 0) return []
+  const headers = lines[headerIdx].split(';').map((h) => h.trim())
+  const col = (name: string) => headers.findIndex((h) => h.toLowerCase() === name.toLowerCase())
+  const iName = col('Strumento'), iTicker = col('Ticker'), iIsin = col('Isin')
+  const iQty = col('Quantita'), iCost = col('Valore di carico'), iAvg = col('Prezzo medio')
+
+  const result: ParsedRow[] = []
+  for (const line of lines.slice(headerIdx + 1)) {
+    const f = line.split(';')
+    const name = f[iName]?.trim()
+    const isin = f[iIsin]?.trim()
+    if (!name || !isin) continue            // totals row
+    const quantity = parseItalianAmount(f[iQty] ?? '')
+    const price = parseItalianAmount(f[iAvg] ?? '')
+    if (quantity <= 0) continue
+    result.push({
+      kind: 'trade', sourceId: `directa-${isin}-${date}`, date,
+      name, isin,
+      // Our own ticker for known ISINs (matches positions from other imports), else Directa's
+      ticker: guessTicker(isin, name) || f[iTicker]?.trim() || '',
+      assetType: directaAssetType(name),
+      quantity, price,
+      amount: parseItalianAmount(f[iCost] ?? '') || price * quantity,
+      commission: 0, currency: 'EUR',
+      isFreeReceipt: false, side: 'buy', snapshot: true,
+      include: true,
+      originalDescription: `Portafoglio Directa ${isin}`,
+    })
+  }
+  return result
+}
+
 // ── Credit Agricole parser ───────────────────────────────────
 
 function parseItalianAmount(raw: string): number {
@@ -628,5 +677,6 @@ export function normalizeMerchantName(name: string): string {
 export function parseCSV(text: string, format: DetectedFormat, existingNotes: string[]): ParsedRow[] {
   if (format === 'traderepublic') return parseTR(text, existingNotes)
   if (format === 'creditagricole') return parseCA(text, existingNotes)
+  if (format === 'directa') return parseDirecta(text)
   return []
 }

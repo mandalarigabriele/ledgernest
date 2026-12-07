@@ -483,6 +483,8 @@
     "tradeBuyBadge": "ACQ",
     "tradeSellBadge": "VEN",
     "tradeCommission": "+{amount} comm.",
+    "tradeRealizedPnl": "P&L {amount}",
+    "tradeRealizedTotal": "· realizzato {amount}",
     "noTradesMsg": "Nessuna operazione collegata a questa posizione.",
     "linkTradesBtn": "Collega transazioni",
     "editBuyTitle": "Modifica acquisto · {ticker}",

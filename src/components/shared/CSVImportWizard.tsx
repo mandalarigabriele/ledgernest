@@ -29,6 +29,7 @@ const ASSET_LABEL: Record<string, string> = {
 const FORMAT_LABEL: Record<DetectedFormat, string> = {
   traderepublic: 'Trade Republic',
   creditagricole: 'Credit Agricole',
+  directa: 'Directa',
   unknown: 'Sconosciuto',
 }
 
@@ -255,7 +256,7 @@ interface Props {
 export default function CSVImportWizard({ onClose }: Props) {
   const { fmt } = useFormatters()
   const { accounts, transactions, addAccount, addTransaction, updateAccount } = useFinanceStore()
-  const { positions, addPosition, addTrade } = usePortfolioStore()
+  const { positions, addPosition, addTrade, updatePosition } = usePortfolioStore()
   const { settings, updateSettings, addIgnoredImportIds } = useSettingsStore()
   const { refetch } = usePrices()
 
@@ -347,7 +348,7 @@ export default function CSVImportWizard({ onClose }: Props) {
     const process = (text: string) => {
       const fmt = detectFormat(text)
       if (fmt === 'unknown') {
-        setError('Formato non riconosciuto. Accetta solo CSV di Trade Republic o Credit Agricole.')
+        setError('Formato non riconosciuto. Accetta CSV di Trade Republic, Credit Agricole o il portafoglio Directa.')
         return
       }
       const existingNotes = transactions.map((t) => t.note ?? '')
@@ -504,8 +505,10 @@ export default function CSVImportWizard({ onClose }: Props) {
     }
 
     // ── Import trades ──────────────────────────────────────────
+    // Directa portfolio rows are snapshots: they set quantity and average price, no trades/movements
+    const snapshots = includedTrades.filter((t) => t.snapshot)
     const byTicker = new Map<string, ParsedTrade[]>()
-    for (const trade of includedTrades) {
+    for (const trade of includedTrades.filter((t) => !t.snapshot)) {
       const tk = trade.ticker.trim()
       if (!tk) continue
       if (!byTicker.has(tk)) byTicker.set(tk, [])
@@ -555,6 +558,25 @@ export default function CSVImportWizard({ onClose }: Props) {
           currency: 'EUR',
           note: `[import:${trade.sourceId}] ${trade.originalDescription ?? ''}`.trim() || undefined,
         })
+      }
+    }
+
+    // Portfolio snapshot: replace quantity and average price (a re-import never doubles the shares)
+    {
+      const brokerName = useFinanceStore.getState().accounts.find((a) => a.id === resolvedAccountId)?.name ?? 'Directa'
+      for (const snap of snapshots) {
+        const tk = snap.ticker.trim()
+        if (!tk) continue
+        const pos = usePortfolioStore.getState().positions.find((p) => p.ticker.toUpperCase() === tk.toUpperCase())
+        if (pos) {
+          updatePosition(pos.id, { quantity: snap.quantity, avgPrice: snap.price, broker: brokerName })
+        } else {
+          addPosition({
+            ticker: tk, name: snap.name || tk, type: snap.assetType,
+            quantity: snap.quantity, avgPrice: snap.price, currency: 'EUR',
+            broker: brokerName, purchaseDate: snap.date,
+          })
+        }
       }
     }
 
@@ -738,7 +760,7 @@ export default function CSVImportWizard({ onClose }: Props) {
                   {fileName ? fileName : 'Trascina il CSV o clicca per selezionare'}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Trade Republic · Credit Agricole
+                  Trade Republic · Credit Agricole · Directa (portafoglio)
                 </div>
                 <input ref={fileInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={onFileChange} />
               </div>

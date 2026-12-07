@@ -33,6 +33,13 @@ const TYPE_TO_CATEGORY: Record<string, string> = {
 
 const INVESTMENT_CATEGORIES = new Set(['Investimenti', 'Azioni', 'ETF', 'Crypto', 'Obbligazioni', 'Materie prime'])
 
+/** Gain or loss of a sale against the position's average cost; undefined when that cost is unknown. */
+function computeRealizedPnl(trade: Pick<Trade, 'price' | 'quantity' | 'commission'>, avgCost: number): number | undefined {
+  if (!(avgCost > 0)) return undefined
+  const pnl = trade.price * trade.quantity - (trade.commission ?? 0) - trade.quantity * avgCost
+  return Math.round(pnl * 100) / 100
+}
+
 function createTradeMovement(trade: Trade, positions: PortfolioPosition[]) {
   const pos = positions.find((p) => p.id === trade.positionId)
   if (!pos) return
@@ -161,11 +168,15 @@ export const usePortfolioStore = create<PortfolioStore>()(
       },
 
       addTrade: (trade) => {
-        const newTrade = { ...trade, id: nanoid() }
-        set((s) => ({ trades: [...s.trades, newTrade] }))
-        // Update position avg price
         const { positions } = get()
         const pos = positions.find((p) => p.id === trade.positionId)
+        // A sale is measured against the average cost the position has right now, before it shrinks
+        const realizedPnl = trade.type === 'sell' && pos && trade.realizedPnl === undefined
+          ? computeRealizedPnl(trade, pos.avgPrice)
+          : trade.realizedPnl
+        const newTrade = { ...trade, id: nanoid(), ...(realizedPnl !== undefined ? { realizedPnl } : {}) }
+        set((s) => ({ trades: [...s.trades, newTrade] }))
+        // Update position avg price
         if (pos && trade.type === 'buy') {
           const totalCost = pos.avgPrice * pos.quantity + trade.price * trade.quantity + (trade.commission ?? 0)
           const newQty = pos.quantity + trade.quantity
@@ -193,7 +204,13 @@ export const usePortfolioStore = create<PortfolioStore>()(
       updateTrade: (id, patch) => {
         const oldTrade = get().trades.find((t) => t.id === id)
         if (!oldTrade) return
-        const updatedTrade = { ...oldTrade, ...patch }
+        let updatedTrade: Trade = { ...oldTrade, ...patch }
+        if (updatedTrade.type === 'sell' && ('price' in patch || 'quantity' in patch || 'commission' in patch)) {
+          // Recomputed against the position's current average cost (purchases made after the sale shift it)
+          const pos = get().positions.find((p) => p.id === oldTrade.positionId)
+          const realizedPnl = pos ? computeRealizedPnl(updatedTrade, pos.avgPrice) : undefined
+          updatedTrade = { ...updatedTrade, realizedPnl }
+        }
         set((s) => ({ trades: s.trades.map((t) => t.id === id ? updatedTrade : t) }))
         // Recalculate position qty and avgPrice from all buy trades from scratch
         const buyTrades = get().trades.filter((t) => t.positionId === oldTrade.positionId && t.type === 'buy')
