@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePortfolioStore } from '@/stores/portfolioStore'
+import { realizedPnlByTrade } from '@/lib/utils/realizedPnl'
 import { usePricesStore } from '@/stores/pricesStore'
 import { usePrices } from '@/hooks/usePrices'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -122,7 +123,7 @@ export default function EtfPage() {
   const tl = useTranslations('etf')
   const { fmt, fmtDlt } = useFormatters()
   const { refetch } = usePrices()
-  const { positions, deletePosition, updatePosition } = usePortfolioStore()
+  const { positions, trades, deletePosition, updatePosition } = usePortfolioStore()
   const { quotes, eurUsd, loading } = usePricesStore()
   const showPrePostMarket = useSettingsStore((s) => s.settings.showPrePostMarket)
   const { openModal } = useUIStore()
@@ -132,6 +133,20 @@ const [filter, setFilter] = useState('Tutti' as EtfFilter)
   const [editingTickerVal, setEditingTickerVal] = useState('')
 
   const etfs = positions.filter((p) => p.type === 'etf')
+
+  // Gain already banked on sales, per position (in EUR)
+  const realizedByPosition = useMemo(() => {
+    const perTrade = realizedPnlByTrade(trades)
+    const byPos = new Map<string, number>()
+    for (const t of trades) {
+      const v = perTrade.get(t.id)
+      if (t.type !== 'sell' || v === undefined) continue
+      const pos = positions.find((p) => p.id === t.positionId)
+      const eur = pos?.currency === 'USD' ? v / eurUsd : v
+      byPos.set(t.positionId, (byPos.get(t.positionId) ?? 0) + eur)
+    }
+    return byPos
+  }, [trades, positions, eurUsd])
 
   const rows = useMemo(() => etfs.map((p) => {
     const q = quotes[p.ticker]
@@ -144,13 +159,16 @@ const [filter, setFilter] = useState('Tutti' as EtfFilter)
     const dayChangePct = q?.changePct ?? 0
     const seed  = p.ticker.charCodeAt(0) + (p.ticker.charCodeAt(1) ?? 0)
     const spark = makeSpark(seed, dayChangePct >= 0)
-    return { ...p, q, price, avgPriceEur, value, cost, pnl, pnlPct, dayChangePct, spark }
-  }), [etfs, quotes, eurUsd])
+    const realized = realizedByPosition.get(p.id)
+    return { ...p, q, price, avgPriceEur, value, cost, pnl, pnlPct, dayChangePct, spark, realized }
+  }), [etfs, quotes, eurUsd, realizedByPosition])
 
   const totalValue  = rows.reduce((s, r) => s + r.value, 0)
   const totalCost   = rows.reduce((s, r) => s + r.cost,  0)
   const totalPnl    = totalValue - totalCost
   const totalPnlPct = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0
+  const hasRealized   = rows.some((r) => r.realized !== undefined)
+  const totalRealized = rows.reduce((s, r) => s + (r.realized ?? 0), 0)
   const totalDayChg = rows.reduce((s, r) =>
     s + (r.q?.change ?? 0) * r.quantity * (r.q?.currency === 'EUR' ? 1 : 1 / eurUsd), 0)
   const totalDayPct = totalValue > 0 ? (totalDayChg / (totalValue - totalDayChg + 0.001)) * 100 : 0
@@ -213,6 +231,11 @@ const [filter, setFilter] = useState('Tutti' as EtfFilter)
           <div style={{ fontSize: 12, fontWeight: 600, color: totalPnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
             {fmtPct(totalPnlPct)} <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}>{tl('kpiVsCost')}</span>
           </div>
+          {hasRealized && (
+            <div style={{ fontSize: 12, fontWeight: 600, color: totalRealized >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+              {fmtDlt(totalRealized)} <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}>{tl('kpiRealized')}</span>
+            </div>
+          )}
         </div>
 
         <div className="ledgernest-card" style={{ padding: '18px 20px', gap: 5 }}>
@@ -342,6 +365,9 @@ const [filter, setFilter] = useState('Tutti' as EtfFilter)
                 <td className="num ledgernest-mono" style={{ fontWeight: 600 }}>
                   <span className={deltaClass(r.pnl)}>{fmtDlt(r.pnl)}</span>
                   <div><span className={deltaClass(r.pnlPct)} style={{ fontSize: 11 }}>{fmtPct(r.pnlPct)}</span></div>
+                  {r.realized !== undefined && (
+                    <div><span className={deltaClass(r.realized)} style={{ fontSize: 11 }}>{fmtDlt(r.realized)} {tl('kpiRealized').toLowerCase()}</span></div>
+                  )}
                 </td>
                 <td>
                   {r.region ? (

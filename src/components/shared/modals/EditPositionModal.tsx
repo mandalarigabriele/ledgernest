@@ -8,6 +8,7 @@ import { useUIStore } from '@/stores/uiStore'
 import type { AssetType, PortfolioPosition, Trade } from '@/types'
 import Icon from '../Icon'
 import EditTradeModal from './EditTradeModal'
+import { realizedPnlByTrade } from '@/lib/utils/realizedPnl'
 import { ModalPortal } from '@/components/shared/ModalPortal'
 
 export default function EditPositionModal() {
@@ -253,6 +254,7 @@ export default function EditPositionModal() {
 
             {/* Trades history */}
             {(() => {
+              const realized = realizedPnlByTrade(trades.filter((tr) => tr.positionId === pos.id))
               const posTrades = trades
                 .filter((tr) => tr.positionId === pos.id)
                 .sort((a, b) => b.date.localeCompare(a.date))
@@ -275,9 +277,9 @@ export default function EditPositionModal() {
                   <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-secondary)', marginBottom: 8 }}>
                     {t('tradeHistoryTitle', { n: posTrades.length })}
                     {(() => {
-                      const sold = posTrades.filter((tr) => tr.type === 'sell' && tr.realizedPnl !== undefined)
+                      const sold = posTrades.filter((tr) => tr.type === 'sell' && realized.get(tr.id) !== undefined)
                       if (sold.length === 0) return null
-                      const total = sold.reduce((s, tr) => s + (tr.realizedPnl ?? 0), 0)
+                      const total = sold.reduce((s, tr) => s + (realized.get(tr.id) ?? 0), 0)
                       return (
                         <span style={{ marginLeft: 10, fontWeight: 700, letterSpacing: 0, color: total >= 0 ? 'var(--success)' : 'var(--danger)' }}>
                           {t('tradeRealizedTotal', { amount: `${total >= 0 ? '+' : ''}${total.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` })}
@@ -307,9 +309,9 @@ export default function EditPositionModal() {
                         {(tr.commission ?? 0) > 0 && (
                           <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{t('tradeCommission', { amount: tr.commission })}</span>
                         )}
-                        {tr.type === 'sell' && tr.realizedPnl !== undefined && (
-                          <span style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: tr.realizedPnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                            {t('tradeRealizedPnl', { amount: `${tr.realizedPnl >= 0 ? '+' : ''}${tr.realizedPnl.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` })}
+                        {tr.type === 'sell' && realized.get(tr.id) !== undefined && (
+                          <span style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: (realized.get(tr.id) ?? 0) >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                            {t('tradeRealizedPnl', { amount: `${(realized.get(tr.id) ?? 0) >= 0 ? '+' : ''}${(realized.get(tr.id) ?? 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` })}
                           </span>
                         )}
                         <button

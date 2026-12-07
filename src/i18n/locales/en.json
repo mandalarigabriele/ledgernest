@@ -775,6 +775,7 @@
     "kpiInvested": "INVESTED",
     "kpiCapital": "invested capital",
     "kpiVsCost": "vs historical cost",
+    "kpiRealized": "realized",
     "kpiToday": "today",
     "kpiCost": "from cost {cost} invested",
     "kpiWeightedTer": "weighted {annualCost}/yr",
