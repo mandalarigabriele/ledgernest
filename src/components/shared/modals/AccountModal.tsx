@@ -19,6 +19,7 @@ const OB_BANKS = [
   { name: 'Hello Bank!',                country: 'IT' },
   { name: 'N26',                        country: 'IT' },
   { name: 'Revolut',                    country: 'IT' },
+  { name: 'Trade Republic',             country: 'DE' },
   { name: 'UniCredit',                  country: 'IT' },
 ].sort((a, b) => a.name.localeCompare(b.name))
 
